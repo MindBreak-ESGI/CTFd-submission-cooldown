@@ -1,0 +1,122 @@
+{% extends "admin/base.html" %}
+
+{% block content %}
+{% set cooldown_enabled = get_config("submission_cooldown_enabled", True) %}
+{% set cooldown_seconds = get_config("submission_cooldown_seconds", 300) %}
+
+<div class="jumbotron">
+	<div class="container">
+		<h1>Submission Cooldown</h1>
+	</div>
+</div>
+
+<div class="container">
+	<div class="row">
+		<div class="col-md-8 offset-md-2">
+			<div id="submission-cooldown-alert" class="alert d-none" role="alert"></div>
+
+			<form id="submission-cooldown-form" method="POST" autocomplete="off">
+				<input type="hidden" name="nonce" value="{{ Session.nonce }}">
+
+				<div class="form-group">
+					<label for="submission_cooldown_enabled">Cooldown</label>
+					<select
+						class="form-control custom-select"
+						id="submission_cooldown_enabled"
+						name="submission_cooldown_enabled"
+					>
+						<option value="true" {% if cooldown_enabled %}selected{% endif %}>
+							Enabled
+						</option>
+						<option value="false" {% if not cooldown_enabled %}selected{% endif %}>
+							Disabled
+						</option>
+					</select>
+					<small class="form-text text-muted">
+						Controls whether players are limited between flag submissions.
+					</small>
+				</div>
+
+				<div class="form-group">
+					<label for="submission_cooldown_seconds">Cooldown Time</label>
+					<input
+						class="form-control"
+						id="submission_cooldown_seconds"
+						name="submission_cooldown_seconds"
+						type="number"
+						min="1"
+						step="1"
+						required
+						value="{{ cooldown_seconds }}"
+					>
+					<small class="form-text text-muted">
+						Time in seconds. The default is 300 seconds.
+					</small>
+				</div>
+
+				<button
+					id="submission-cooldown-submit"
+					type="submit"
+					class="btn btn-md btn-primary float-right"
+				>
+					Update
+				</button>
+			</form>
+		</div>
+	</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+	var form = document.getElementById("submission-cooldown-form");
+	var submit = document.getElementById("submission-cooldown-submit");
+	var alert = document.getElementById("submission-cooldown-alert");
+
+	if (!form || !submit || !alert) {
+		return;
+	}
+
+	function showAlert(type, message) {
+		alert.className = "alert alert-" + type;
+		alert.textContent = message;
+	}
+
+	form.addEventListener("submit", function (event) {
+		event.preventDefault();
+
+		if (!form.checkValidity()) {
+			form.reportValidity();
+			return;
+		}
+
+		var originalText = submit.textContent;
+		submit.disabled = true;
+		submit.textContent = "Updating...";
+
+		fetch(form.action || window.location.href, {
+			method: "POST",
+			body: new FormData(form),
+			credentials: "same-origin"
+		})
+			.then(function (response) {
+				return response.text().then(function (body) {
+					if (response.ok && body.trim() === "1") {
+						showAlert("success", "Settings updated.");
+					} else {
+						showAlert("danger", "Unable to update settings.");
+					}
+				});
+			})
+			.catch(function () {
+				showAlert("danger", "Unable to update settings.");
+			})
+			.finally(function () {
+				submit.disabled = false;
+				submit.textContent = originalText;
+			});
+	});
+})();
+</script>
+{% endblock %}
