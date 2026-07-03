@@ -75,6 +75,21 @@ def _record_ratelimited_submission(user, team):
     db.session.commit()
 
 
+def _response_status(response):
+    body = None
+    if isinstance(response, tuple) and response:
+        body = response[0]
+    elif isinstance(response, dict):
+        body = response
+    elif hasattr(response, "get_json"):
+        body = response.get_json(silent=True)
+    if isinstance(body, dict):
+        data = body.get("data")
+        if isinstance(data, dict):
+            return data.get("status")
+    return None
+
+
 def _cooldown_response(seconds):
     return (
         {
@@ -109,28 +124,24 @@ def _wrap_attempt_view(view_func):
         now = time.time()
         started_at = cache.get(key)
 
-        if started_at is not None and _cooldown_expired(
+        # Active cooldown from a previous correct solve -> block this submission
+        if started_at is not None and not _cooldown_expired(
             started_at, now, cooldown_seconds
         ):
-            cache.set(key, now, timeout=cooldown_seconds)
-            return view_func(*args, **kwargs)
-
-        if (
-            started_at is not None
-            or cache.add(key, now, timeout=cooldown_seconds) is False
-        ):
-            if started_at is None:
-                started_at = cache.get(key)
-            if started_at is None:
-                cache.set(key, now, timeout=cooldown_seconds)
-                return view_func(*args, **kwargs)
             try:
                 _record_ratelimited_submission(user=user, team=get_current_team())
             except Exception:
                 db.session.rollback()
             return _cooldown_response(_remaining_seconds(started_at, cooldown_seconds))
 
-        return view_func(*args, **kwargs)
+        # No active cooldown -> let the submission be processed normally
+        response = view_func(*args, **kwargs)
+
+        # Only start the cooldown after a valid (correct) flag submission
+        if _response_status(response) == "correct":
+            cache.set(key, now, timeout=cooldown_seconds)
+
+        return response
 
     return cooldown_wrapper
 
